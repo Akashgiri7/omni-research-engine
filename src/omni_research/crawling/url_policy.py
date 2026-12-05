@@ -86,7 +86,7 @@ class UnsafeURLError(ValueError):
     """Raised when a URL fails public HTTP/HTTPS safety validation."""
 
 
-def _parse_ip_literal(host: str) -> IPAddress | None:
+def parse_ip_literal(host: str) -> IPAddress | None:
     """Parse an IPv4 or IPv6 literal, returning None for domain names."""
     try:
         return ipaddress.ip_address(host)
@@ -94,14 +94,14 @@ def _parse_ip_literal(host: str) -> IPAddress | None:
         return None
 
 
-def _ensure_public_ip(ip: IPAddress, *, source: str) -> None:
+def ensure_public_ip(ip: IPAddress, *, source: str) -> None:
     """Validate that an IP address is strictly global public unicast."""
     if str(ip) in CLOUD_METADATA_IPS:
         raise UnsafeURLError(f"Cloud metadata IP address is blocked ({source}): {ip}")
 
     ipv4_mapped = getattr(ip, "ipv4_mapped", None)
     if ipv4_mapped is not None:
-        _ensure_public_ip(ipv4_mapped, source=f"{source} ipv4-mapped")
+        ensure_public_ip(ipv4_mapped, source=f"{source} ipv4-mapped")
 
     is_disallowed = (
         not ip.is_global
@@ -117,7 +117,7 @@ def _ensure_public_ip(ip: IPAddress, *, source: str) -> None:
         raise UnsafeURLError(f"Non-global IP address is not allowed ({source}): {ip}")
 
 
-def _validate_domain_hostname(hostname: str) -> str:
+def validate_domain_hostname(hostname: str) -> str:
     """Validate a domain name (non-IP) against local-only and syntax rules."""
     if "%" in hostname or "\\" in hostname:
         raise UnsafeURLError("Malformed hostname characters are not allowed.")
@@ -166,20 +166,23 @@ def _validate_port(parsed_netloc: str, parsed_port: int | None, scheme: str) -> 
     return parsed_port
 
 
-def _resolve_and_validate_dns(
+def resolve_public_ips(
     hostname: str,
     port: int,
-    resolver: Resolver,
-) -> None:
-    """Resolve hostname via DNS and ensure every returned address is public."""
+    *,
+    resolver: Resolver | None = None,
+) -> list[IPAddress]:
+    """Resolve hostname via DNS and validate every returned address is public."""
+    active_resolver = resolver if resolver is not None else socket.getaddrinfo
     try:
-        results = resolver(hostname, port)
+        results = active_resolver(hostname, port)
     except OSError as exc:
         raise UnsafeURLError(f"DNS resolution failed for host '{hostname}'.") from exc
 
     if not results:
         raise UnsafeURLError(f"DNS resolution returned no addresses for host '{hostname}'.")
 
+    validated_ips: list[IPAddress] = []
     for entry in results:
         if not isinstance(entry, tuple) or len(entry) < 5:
             raise UnsafeURLError(f"Malformed DNS resolution entry for host '{hostname}'.")
@@ -191,11 +194,14 @@ def _resolve_and_validate_dns(
         if not isinstance(raw_ip, str) or "%" in raw_ip:
             raise UnsafeURLError(f"Invalid resolved IP address for host '{hostname}'.")
 
-        resolved_ip = _parse_ip_literal(raw_ip)
+        resolved_ip = parse_ip_literal(raw_ip)
         if resolved_ip is None:
             raise UnsafeURLError(f"Unparseable resolved IP address '{raw_ip}' for '{hostname}'.")
 
-        _ensure_public_ip(resolved_ip, source=f"DNS result for '{hostname}'")
+        ensure_public_ip(resolved_ip, source=f"DNS result for '{hostname}'")
+        validated_ips.append(resolved_ip)
+
+    return validated_ips
 
 
 def validate_public_http_url(
@@ -261,16 +267,15 @@ def validate_public_http_url(
     if not normalized_host or "%" in normalized_host:
         raise UnsafeURLError("URL must include a valid hostname.")
 
-    ip_literal = _parse_ip_literal(normalized_host)
+    ip_literal = parse_ip_literal(normalized_host)
     if ip_literal is not None:
-        _ensure_public_ip(ip_literal, source="URL host")
+        ensure_public_ip(ip_literal, source="URL host")
         canonical_host = (
             f"[{ip_literal.compressed}]" if ip_literal.version == 6 else ip_literal.compressed
         )
     else:
-        canonical_host = _validate_domain_hostname(normalized_host)
-        active_resolver = resolver if resolver is not None else socket.getaddrinfo
-        _resolve_and_validate_dns(canonical_host, port, active_resolver)
+        canonical_host = validate_domain_hostname(normalized_host)
+        resolve_public_ips(canonical_host, port, resolver=resolver)
 
     sanitized_netloc = (
         f"{canonical_host}:{parsed_port}" if parsed_port is not None else canonical_host

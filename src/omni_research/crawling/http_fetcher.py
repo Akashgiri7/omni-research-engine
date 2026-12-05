@@ -5,15 +5,16 @@ while enforcing URL validation, manual redirect verification, strict payload
 size limits, content-type filtering, and conservative connection/timeout limits
 suitable for a 4 GB RAM environment.
 
-Important Security Limitations:
-- **DNS Rebinding (TOCTOU):** ``validate_public_http_url()`` validates DNS
-  resolution *before* ``httpx`` establishes its TCP connection. Because
-  ``httpx`` may resolve the hostname independently when connecting, this module
-  does **not** eliminate DNS rebinding or provide complete SSRF protection.
-- **Not Safe for Direct Public Exposure:** Do not expose this fetcher directly
-  through a publicly accessible API endpoint. A future security milestone must
-  enforce connection-time destination IP pinning or route outbound traffic
-  through a suitably isolated egress proxy before public deployment.
+Important Security Notes & Limitations:
+- **Connection-Time IP Pinning:** By default, ``fetch_public_page()`` uses
+  ``PinnedAsyncHTTPTransport``, which resolves and validates DNS results at the
+  TCP connection boundary, connects strictly by validated numeric IP, and
+  verifies the connected socket's peer address before TLS or HTTP bytes are
+  transmitted, mitigating DNS rebinding (TOCTOU) in the outbound TCP path.
+- **Not Safe for Direct Public Exposure:** User-space IP pinning does not
+  replace network-level egress isolation. Do not expose this fetcher directly
+  through a publicly accessible API endpoint until a future security milestone
+  places outbound fetches behind a suitably isolated egress network or proxy.
 """
 
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from omni_research.core.config import Settings, get_settings
+from omni_research.crawling.pinned_transport import PinnedAsyncHTTPTransport
 from omni_research.crawling.url_policy import (
     SCHEME_DEFAULT_PORTS,
     Resolver,
@@ -119,6 +121,7 @@ def _build_timeout(settings: Settings) -> httpx.Timeout:
 def _build_async_client(
     settings: Settings,
     *,
+    resolver: Resolver | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> httpx.AsyncClient:
     """Create a hardened, resource-bounded httpx.AsyncClient instance."""
@@ -127,13 +130,23 @@ def _build_async_client(
         max_keepalive_connections=2,
         keepalive_expiry=5.0,
     )
+    active_transport = (
+        transport
+        if transport is not None
+        else PinnedAsyncHTTPTransport(
+            verify=True,
+            trust_env=False,
+            limits=limits,
+            resolver=resolver,
+        )
+    )
     return httpx.AsyncClient(
         timeout=_build_timeout(settings),
         limits=limits,
         follow_redirects=False,
         trust_env=False,
         verify=True,
-        transport=transport,
+        transport=active_transport,
     )
 
 
@@ -258,7 +271,11 @@ async def fetch_public_page(
     redirect_history: list[str] = []
     visited_urls: set[str] = set()
 
-    async with _build_async_client(active_settings, transport=transport) as client:
+    async with _build_async_client(
+        active_settings,
+        resolver=resolver,
+        transport=transport,
+    ) as client:
         while True:
             validated_url = validate_public_http_url(candidate_url, resolver=resolver)
             if expected_origin is not None and _extract_origin(validated_url) != expected_origin:
