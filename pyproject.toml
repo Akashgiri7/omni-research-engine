@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omni-research-engine"
+version = "0.1.0"
+description = "Universal AI Research Engine for intent understanding, search, crawling, extraction, evidence verification, deep research, and integrations."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "OMNI Research Engine Maintainers" },
+]
+keywords = [
+    "research",
+    "search",
+    "crawling",
+    "extraction",
+    "verification",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+    "fastapi>=0.118.3,<1.0",
+    "uvicorn>=0.38,<1.0",
+    "pydantic>=2.12,<3.0",
+    "pydantic-settings>=2.11,<3.0",
+    "httpx>=0.28,<1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0,<10.0",
+    "ruff>=0.14,<1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -151,13 +151,18 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
+.venv/
 env/
 venv/
+venv*/
 ENV/
 env.bak/
 venv.bak/
+.conda/
 
 # Conda environments
 conda-meta/
@@ -221,3 +226,57 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==============================================================================
+# OMNI Research Engine - Project-Specific Exclusions
+# ==============================================================================
+
+# Local research data & generated artifacts (anchored to avoid source paths)
+/data/
+/exports/
+/reports/
+/artifacts/
+
+# Temporary files & logs
+tmp/
+temp/
+logs/
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.duckdb
+*.duckdb.wal
+*.lmdb/
+
+# Browser session data & automation state
+browser_data/
+browser_sessions/
+.browser_profile/
+user_data/
+session_data/
+.sessions/
+.playwright/
+playwright-report/
+cookies.txt
+*.cookies
+
+# Sensitive keys & local credential files
+*.pem
+*.key
+secrets/
+credentials.json
+token.json
